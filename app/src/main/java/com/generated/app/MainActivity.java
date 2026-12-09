@@ -11,12 +11,14 @@ import android.os.Looper;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.Gravity;
+import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.PopupMenu;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
@@ -63,7 +65,13 @@ public class MainActivity extends Activity implements MusicService.OnPlayerState
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        initApp();
+        if (requestCode != PERMISSION_REQ_CODE) return;
+        if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            initApp();
+        } else {
+            Toast.makeText(this, "כדי להציג את המוזיקה במכשיר יש לאשר גישה לקובצי שמע.", Toast.LENGTH_LONG).show();
+            finish();
+        }
     }
 
     private void initApp() {
@@ -191,6 +199,17 @@ public class MainActivity extends Activity implements MusicService.OnPlayerState
     }
 
     private void buildHomeTab() {
+        addShelfTitle("מומלץ לפי ההאזנות שלך");
+        List<Song> recommended = MusicLibrary.getInstance().getRecommendedSongs(this);
+        addHorizontalSongList(recommended);
+        if (recommended.isEmpty()) {
+            TextView empty = new TextView(this);
+            empty.setText("לא נמצאו קובצי מוזיקה. הוסף קובצי שמע למכשיר והפעל סריקה מחדש.");
+            empty.setTextColor(0xFF8A8A9E);
+            empty.setTextSize(14);
+            contentContainer.addView(empty);
+        }
+
         addShelfTitle(getString(R.string.shelf_mixes));
         addHorizontalSongList(MusicLibrary.getInstance().getAllSongs());
 
@@ -301,7 +320,32 @@ public class MainActivity extends Activity implements MusicService.OnPlayerState
         menuDots.setTextSize(20);
         menuDots.setTextColor(0xFFFFFFFF);
         menuDots.setPadding(16, 0, 16, 0);
-        menuDots.setOnClickListener(v -> Toast.makeText(this, "אפשרויות שיר: " + song.title, Toast.LENGTH_SHORT).show());
+        menuDots.setOnClickListener(v -> {
+            PopupMenu popup = new PopupMenu(this, menuDots);
+            boolean liked = getSharedPreferences("rhythm_listening", MODE_PRIVATE)
+                    .getBoolean("liked_" + song.id, false);
+            boolean avoided = getSharedPreferences("rhythm_listening", MODE_PRIVATE)
+                    .getBoolean("avoid_" + song.id, false);
+
+            MenuItem likeItem = popup.getMenu().add(liked ? "הסר מהמועדפים" : "אהבתי");
+            likeItem.setOnMenuItemClickListener(item -> {
+                getSharedPreferences("rhythm_listening", MODE_PRIVATE).edit()
+                        .putBoolean("liked_" + song.id, !liked).apply();
+                Toast.makeText(this, liked ? "הוסר מהמועדפים" : "נשמר כהעדפה", Toast.LENGTH_SHORT).show();
+                if (currentTab == 0 || currentTab == 2) switchTab(currentTab);
+                return true;
+            });
+
+            MenuItem avoidItem = popup.getMenu().add(avoided ? "החזר להמלצות" : "פחות שירים כאלה");
+            avoidItem.setOnMenuItemClickListener(item -> {
+                getSharedPreferences("rhythm_listening", MODE_PRIVATE).edit()
+                        .putBoolean("avoid_" + song.id, !avoided).apply();
+                Toast.makeText(this, avoided ? "השיר חזר להמלצות" : "ההעדפה נשמרה", Toast.LENGTH_SHORT).show();
+                if (currentTab == 0) switchTab(currentTab);
+                return true;
+            });
+            popup.show();
+        });
         row.addView(menuDots);
 
         row.setOnClickListener(v -> {
@@ -338,12 +382,27 @@ public class MainActivity extends Activity implements MusicService.OnPlayerState
         plCard.addView(plsub);
 
         plCard.setOnClickListener(v -> {
-            List<Song> all = MusicLibrary.getInstance().getAllSongs();
-            if (!all.isEmpty() && MusicService.getInstance() != null) {
-                MusicService.getInstance().setQueue(all, 0);
+            List<Song> mix = MusicLibrary.getInstance().getRecommendedSongs(this);
+            if (!mix.isEmpty() && MusicService.getInstance() != null) {
+                MusicService.getInstance().setQueue(mix, 0);
+            } else {
+                Toast.makeText(this, "עדיין אין מספיק שירים ליצירת מיקס.", Toast.LENGTH_SHORT).show();
             }
         });
         contentContainer.addView(plCard);
+
+        addShelfTitle("המועדפים שלי");
+        List<Song> favorites = MusicLibrary.getInstance().getFavoriteSongs(this);
+        if (favorites.isEmpty()) {
+            TextView noFavorites = new TextView(this);
+            noFavorites.setText("כדי לשמור שיר, פתח את תפריט ⋮ ובחר ״אהבתי״.");
+            noFavorites.setTextColor(0xFF8A8A9E);
+            contentContainer.addView(noFavorites);
+        } else {
+            for (Song favorite : favorites) {
+                contentContainer.addView(createSongRow(favorite, favorites));
+            }
+        }
 
         addShelfTitle(getString(R.string.export_playlists));
         TextView exportBtn = new TextView(this);
